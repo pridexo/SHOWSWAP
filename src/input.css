@@ -1,0 +1,285 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, sans-serif;
+      background: radial-gradient(circle at 25% 18%, #1e293b 0%, #090d16 65%, #030712 100%);
+      margin: 0;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      gap: 0;
+      justify-content: flex-start;
+      color: #0D1117;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Full-Bleed Responsive App Shell (Desktop Web App & Native Mobile) */
+    .phone-chassis {
+      width: 100%;
+      max-width: none;
+      height: 100dvh;
+      min-height: 100dvh;
+      background: #0B0E17;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .phone-screen {
+      flex: 1;
+      background: #0B0E17;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    /* Desktop Web Layout (>= 768px) */
+    @media (min-width: 768px) {
+      #bottomNav {
+        display: none !important;
+      }
+      #modalOverlay {
+        align-items: center;
+      }
+      #modalCard {
+        max-width: 480px;
+      }
+      #toastBanner {
+        max-width: 460px;
+        margin-left: auto;
+        margin-right: auto;
+        top: 70px;
+      }
+    }
+
+    /* Mobile App Layout (< 768px) */
+    @media (max-width: 767px) {
+      #modalOverlay {
+        align-items: flex-end;
+      }
+      #modalCard {
+        max-width: 100%;
+      }
+    }
+
+    .app-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+    }
+    .app-scroll::-webkit-scrollbar {
+      width: 0px;
+    }
+
+    /* Perforated Boarding-Pass Ticket Stub */
+    .ticket-stub {
+      position: relative;
+      background: #FFFFFF;
+      border: 1px solid #E5E8F0;
+      border-radius: 20px;
+      box-shadow: 0 3px 12px -3px rgba(13, 17, 23, 0.05);
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+    .ticket-stub:hover {
+      border-color: #CBD5E1;
+      box-shadow: 0 10px 24px -8px rgba(13, 17, 23, 0.10);
+    }
+    .ticket-stub:active {
+      transform: scale(0.985);
+    }
+    .ticket-divider {
+      position: relative;
+      border-top: 1.5px dashed #E2E8F0;
+      margin: 12px 0;
+    }
+    .ticket-divider::before,
+    .ticket-divider::after {
+      content: '';
+      position: absolute;
+      top: -9px;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #F6F7FB;
+      border: 1px solid #E5E8F0;
+    }
+    .ticket-divider::before {
+      left: -23px;
+      border-left-color: transparent;
+      border-bottom-color: transparent;
+      transform: rotate(45deg);
+    }
+    .ticket-divider::after {
+      right: -23px;
+      border-right-color: transparent;
+      border-top-color: transparent;
+      transform: rotate(45deg);
+    }
+
+    /* Pinterest Crimson Dual-Tone Gate Pass Perforation */
+    .pass-tear-line {
+      position: relative;
+      height: 2px;
+      background: repeating-linear-gradient(to right, rgba(255,255,255,0.45) 0 7px, transparent 7px 14px);
+    }
+    .pass-notch-left,
+    .pass-notch-right {
+      position: absolute;
+      top: -11px;
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #0B0E17;
+      z-index: 10;
+    }
+    .pass-notch-left { left: -11px; }
+    .pass-notch-right { right: -11px; }
+
+    @keyframes scanBeam {
+      0% { top: 8%; opacity: 0.3; }
+      50% { top: 88%; opacity: 1; }
+      100% { top: 8%; opacity: 0.3; }
+    }
+    .scan-beam {
+      position: absolute;
+      left: 8%;
+      right: 8%;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, #10B981, #E11D48, transparent);
+      box-shadow: 0 0 12px #10B981;
+      animation: scanBeam 1.4s ease-in-out infinite;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Animated Cinema Splash Screen */
+    #splashScreen {
+      background: radial-gradient(circle at 50% 42%, #1d1024 0%, #0B0E17 58%, #05070C 100%);
+      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #splashScreen.splash-exit {
+      opacity: 0;
+      transform: scale(1.045);
+      pointer-events: none;
+    }
+    @keyframes splashGlowPulse {
+      0%, 100% { opacity: 0.48; transform: scale(0.94); }
+      50% { opacity: 0.92; transform: scale(1.08); }
+    }
+    @keyframes splashRingExpand {
+      0% { opacity: 0.7; transform: scale(0.7); }
+      100% { opacity: 0; transform: scale(2.15); }
+    }
+    @keyframes splashLogoEnter {
+      0% { opacity: 0; transform: translateY(22px) scale(0.72) rotate(-14deg); }
+      55% { opacity: 1; transform: translateY(-6px) scale(1.06) rotate(3deg); }
+      100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+    }
+    @keyframes splashLogoFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+    @keyframes splashSheenSweep {
+      0% { transform: translateX(-140%) skewX(-18deg); opacity: 0; }
+      25% { opacity: 0.65; }
+      65%, 100% { transform: translateX(180%) skewX(-18deg); opacity: 0; }
+    }
+    @keyframes splashTextRise {
+      0% { opacity: 0; transform: translateY(14px); letter-spacing: 0.14em; }
+      100% { opacity: 1; transform: translateY(0); letter-spacing: -0.02em; }
+    }
+    @keyframes splashSubRise {
+      0% { opacity: 0; transform: translateY(10px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes splashBarFill {
+      0% { width: 0%; }
+      100% { width: 100%; }
+    }
+    .splash-glow {
+      animation: splashGlowPulse 2.4s ease-in-out infinite;
+    }
+    .splash-ring {
+      animation: splashRingExpand 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    }
+    .splash-logo-wrap {
+      animation: splashLogoEnter 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards, splashLogoFloat 2.6s ease-in-out 0.85s infinite;
+    }
+    .splash-sheen {
+      animation: splashSheenSweep 1.6s ease-in-out 0.55s infinite;
+    }
+    .splash-title {
+      opacity: 0;
+      animation: splashTextRise 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.32s forwards;
+    }
+    .splash-subtitle {
+      opacity: 0;
+      animation: splashSubRise 0.6s ease-out 0.52s forwards;
+    }
+    .splash-progress-fill {
+      animation: splashBarFill 2.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .scan-beam,
+      .splash-glow,
+      .splash-ring,
+      .splash-logo-wrap,
+      .splash-sheen,
+      .splash-title,
+      .splash-subtitle,
+      .splash-progress-fill {
+        animation: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+      }
+      .splash-progress-fill { width: 100%; }
+      .ticket-stub { transition: none; }
+    }
+
+/* Accessibility & Mobile UX Enhancements */
+:focus-visible {
+  outline: 2px solid #22d3ee;
+  outline-offset: 2px;
+}
+
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+#bottomNav {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+button,
+[role="button"],
+a.nav-link {
+  min-height: 44px;
+}

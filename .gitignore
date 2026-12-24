@@ -1,0 +1,6 @@
+node_modules/
+lighthouse-before.json
+lighthouse-after.json
+.env
+.env.*
+.firebase/

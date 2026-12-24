@@ -1,0 +1,373 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (ShowSwap)
+// ===============================================================
+//
+// This security rules file assumes the following Firestore collections
+// and security boundaries:
+//
+// Collection: users
+// Document ID: {uid} (must match request.auth.uid)
+// Fields:
+//   - name: string (required, 1..100 chars)
+//   - city: string (required, 1..100 chars)
+//   - state: string (optional, 0..100 chars)
+//   - phone: string (optional, 0..20 chars)
+//   - email: string (optional, empty or valid email, 0..254 chars)
+//   - upiId: string (optional, empty or valid UPI ID matching ^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$, 0..100 chars)
+//   - createdAt: timestamp (required, recent on create, immutable on update)
+// Access:
+//   - Read/Create/Update: owner only (request.auth.uid == uid)
+//   - Delete: denied from client
+//
+// Collection: listings
+// Document ID: {listingId}
+// Fields (strictly non-sensitive public marketplace metadata):
+//   - sellerId: string (required, == request.auth.uid on create, immutable)
+//   - movieName: string (required, 1..150 chars)
+//   - theaterName: string (required, 1..150 chars)
+//   - city: string (required, 1..100 chars)
+//   - state: string (required, 1..100 chars)
+//   - showTime: timestamp (required, > request.time + 30m and <= request.time + 365d)
+//   - seats: string (required, 1..100 chars)
+//   - quantity: int (required, 1..20)
+//   - originalPrice: number (required, 60..50000)
+//   - buyerPrice: number (required, == (originalPrice - 20) * quantity)
+//   - sellerPayout: number (required, == (originalPrice - 40) * quantity)
+//   - status: string (required, 'AVAILABLE' on client create/update; 'LOCKED', 'SOLD', 'EXPIRED' set only by Cloud Functions / Admin SDK)
+//   - lockExpiresAt: timestamp | null (optional, must be null if present on client write; managed by Cloud Functions)
+//   - soldOrderId: string | null (optional, must be null if present on client write; managed by Cloud Functions)
+//   - buyerId: string | null (optional, must be null if present on client write; managed by Cloud Functions)
+//   - createdAt: timestamp (required, recent on create, immutable on update)
+// Security Invariant:
+//   - 'bookingId' and 'ticketFileUrl' are STRICTLY FORBIDDEN on listings/{listingId}.
+//
+// Subcollection: listings/{listingId}/private
+// Document ID: {docId} (strictly 'secret' only)
+// Fields:
+//   - bookingId: string (required, 1..100 chars)
+//   - ticketFileUrl: string (required, valid http(s) URL, 1..2048 chars)
+// Access:
+//   - Get: authenticated seller (listing.sellerId == uid) OR verified buyer
+//     (listing.status == 'SOLD', listing.buyerId == uid, listing.soldOrderId is string,
+//     and orders/{soldOrderId} confirms buyerId == uid && listingId == listingId)
+//   - List: denied
+//   - Create/Update: seller only while parent listing exists (or is created in same batch)
+//     and parent listing status == 'AVAILABLE' (cannot overwrite after LOCKED/SOLD/EXPIRED)
+//   - Delete: denied from client
+//
+// Collection: orders
+// Document ID: {orderId}
+// Fields:
+//   - listingId: string
+//   - buyerId: string
+//   - sellerId: string
+//   - quantity: int
+//   - amountPaid: number
+//   - platformFee: number
+//   - sellerPayout: number
+//   - cashfreeOrderId: string
+//   - cashfreePayoutId: string | null
+//   - escrowStatus: string ('IN_ESCROW' | 'DISPUTED' | 'REFUNDED' | 'COMPLETED')
+//   - disputeDeadline: timestamp
+//   - payoutReleaseTime: timestamp
+//   - createdAt: timestamp
+// Access:
+//   - Read (get, list): buyer or seller only (resource.data.buyerId == uid || resource.data.sellerId == uid)
+//   - Create/Update/Delete: denied from client (exclusively managed by Cashfree webhook & scheduler Cloud Functions)
+//
+// Collection: disputes
+// Document ID: {disputeId}
+// Fields:
+//   - orderId: string
+//   - buyerId: string
+//   - sellerId: string
+//   - reason: string
+//   - proofUrl: string
+//   - status: string
+//   - createdAt: timestamp
+// Access:
+//   - Read (get, list): buyer or seller only (resource.data.buyerId == uid || resource.data.sellerId == uid)
+//   - Create/Update/Delete: denied from client (exclusively created via submitGateDenialDispute Cloud Function
+//     which atomically validates showTime <= now <= disputeDeadline and transitions orders/{orderId} to DISPUTED,
+//     preventing orphaned disputes without frozen escrow).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(value, minLen, maxLen) {
+      return value is string &&
+             value.size() >= minLen &&
+             value.size() <= maxLen;
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUpiId(upiId) {
+      return upiId is string &&
+             upiId.matches("^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isRecent(ts) {
+      return ts is timestamp &&
+             ts > request.time - duration.value(5, 'm') &&
+             ts <= request.time;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      let allowedFields = ['name', 'phone', 'city', 'state', 'email', 'upiId', 'createdAt'];
+      let requiredFields = ['name', 'city', 'createdAt'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
+             validStringLength(data.name, 1, 100) &&
+             validStringLength(data.city, 1, 100) &&
+             (!('state' in data) || validStringLength(data.state, 0, 100)) &&
+             (!('phone' in data) || validStringLength(data.phone, 0, 20)) &&
+             (!('email' in data) || (validStringLength(data.email, 0, 254) && (data.email == '' || isValidEmail(data.email)))) &&
+             (!('upiId' in data) || (validStringLength(data.upiId, 0, 100) && (data.upiId == '' || isValidUpiId(data.upiId)))) &&
+             data.createdAt is timestamp;
+    }
+
+    function isSellerUpiValid(userData) {
+      return ('upiId' in userData) &&
+             userData.upiId is string &&
+             userData.upiId.size() > 0 &&
+             isValidUpiId(userData.upiId);
+    }
+
+    function hasValidSellerUpi(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)) &&
+             isSellerUpiValid(get(/databases/$(database)/documents/users/$(uid)).data);
+    }
+
+    function isValidListing(data) {
+      let allowedFields = [
+        'sellerId', 'movieName', 'theaterName', 'city', 'state',
+        'showTime', 'seats', 'quantity', 'originalPrice', 'buyerPrice',
+        'sellerPayout', 'status', 'lockExpiresAt', 'soldOrderId',
+        'buyerId', 'createdAt'
+      ];
+      let requiredFields = [
+        'sellerId', 'movieName', 'theaterName', 'city', 'state',
+        'showTime', 'seats', 'quantity', 'originalPrice', 'buyerPrice',
+        'sellerPayout', 'status', 'createdAt'
+      ];
+
+      return !('bookingId' in data) &&
+             !('ticketFileUrl' in data) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
+             validStringLength(data.sellerId, 1, 128) &&
+             validStringLength(data.movieName, 1, 150) &&
+             validStringLength(data.theaterName, 1, 150) &&
+             validStringLength(data.city, 1, 100) &&
+             validStringLength(data.state, 1, 100) &&
+             validStringLength(data.seats, 1, 100) &&
+             data.showTime is timestamp &&
+             data.showTime > request.time + duration.value(30, 'm') &&
+             data.showTime <= request.time + duration.value(365, 'd') &&
+             data.quantity is int &&
+             data.quantity >= 1 &&
+             data.quantity <= 20 &&
+             data.originalPrice is number &&
+             data.originalPrice >= 60 &&
+             data.originalPrice <= 50000 &&
+             data.buyerPrice is number &&
+             data.buyerPrice == (data.originalPrice - 20) * data.quantity &&
+             data.sellerPayout is number &&
+             data.sellerPayout == (data.originalPrice - 40) * data.quantity &&
+             data.status == 'AVAILABLE' &&
+             (!('lockExpiresAt' in data) || data.lockExpiresAt == null) &&
+             (!('soldOrderId' in data) || data.soldOrderId == null) &&
+             (!('buyerId' in data) || data.buyerId == null) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidListingSecret(data) {
+      let allowedFields = ['bookingId', 'ticketFileUrl'];
+      let requiredFields = ['bookingId', 'ticketFileUrl'];
+
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(requiredFields) &&
+             validStringLength(data.bookingId, 1, 100) &&
+             validStringLength(data.ticketFileUrl, 1, 2048) &&
+             isValidUrl(data.ticketFileUrl);
+    }
+
+    function isOrderBuyerForListing(listingId, orderData) {
+      return orderData.buyerId == request.auth.uid &&
+             orderData.listingId == listingId;
+    }
+
+    function isAuthorizedForListingSecret(listingId, listingData) {
+      return listingData.sellerId == request.auth.uid ||
+             (
+               listingData.status == 'SOLD' &&
+               listingData.buyerId == request.auth.uid &&
+               listingData.soldOrderId is string &&
+               listingData.soldOrderId.size() > 0 &&
+               exists(/databases/$(database)/documents/orders/$(listingData.soldOrderId)) &&
+               isOrderBuyerForListing(
+                 listingId,
+                 get(/databases/$(database)/documents/orders/$(listingData.soldOrderId)).data
+               )
+             );
+    }
+
+    function canReadListingSecret(listingId) {
+      return exists(/databases/$(database)/documents/listings/$(listingId)) &&
+             isAuthorizedForListingSecret(
+               listingId,
+               get(/databases/$(database)/documents/listings/$(listingId)).data
+             );
+    }
+
+    function isAvailableListingOwnedByCaller(listingData) {
+      return listingData.sellerId == request.auth.uid &&
+             listingData.status == 'AVAILABLE';
+    }
+
+    function canCreateListingSecret(listingId) {
+      return existsAfter(/databases/$(database)/documents/listings/$(listingId)) &&
+             isAvailableListingOwnedByCaller(
+               getAfter(/databases/$(database)/documents/listings/$(listingId)).data
+             );
+    }
+
+    function canUpdateListingSecret(listingId) {
+      return exists(/databases/$(database)/documents/listings/$(listingId)) &&
+             isAvailableListingOwnedByCaller(
+               get(/databases/$(database)/documents/listings/$(listingId)).data
+             );
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. User Profiles (private PII & UPI payout details)
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+                       isValidUser(request.resource.data) &&
+                       isRecent(request.resource.data.createdAt);
+      allow update: if isOwner(uid) &&
+                       isValidUser(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if false;
+    }
+
+    // 2. Public Ticket Listings (non-sensitive metadata only)
+    match /listings/{listingId} {
+      // Intentionally publicly readable for marketplace browsing; secrets are isolated in private/secret.
+      allow read: if true;
+
+      allow create: if isAuthenticated() &&
+                       request.resource.data.sellerId == request.auth.uid &&
+                       hasValidSellerUpi(request.auth.uid) &&
+                       isValidListing(request.resource.data) &&
+                       isRecent(request.resource.data.createdAt);
+
+      // Sellers may edit their own AVAILABLE listing before any checkout lock/sale.
+      // All lifecycle transitions (LOCKED, SOLD, EXPIRED) and buyer/order fields are server-only.
+      allow update: if isAuthenticated() &&
+                       resource.data.sellerId == request.auth.uid &&
+                       resource.data.status == 'AVAILABLE' &&
+                       hasValidSellerUpi(request.auth.uid) &&
+                       areImmutableFieldsUnchanged([
+                         'sellerId', 'createdAt', 'status',
+                         'lockExpiresAt', 'soldOrderId', 'buyerId'
+                       ]) &&
+                       isValidListing(request.resource.data);
+
+      allow delete: if false;
+
+      // 3. Protected Ticket Secrets (bookingId + ticketFileUrl)
+      match /private/{docId} {
+        allow get: if isAuthenticated() &&
+                      docId == 'secret' &&
+                      canReadListingSecret(listingId);
+        allow list: if false;
+
+        allow create: if isAuthenticated() &&
+                         docId == 'secret' &&
+                         canCreateListingSecret(listingId) &&
+                         isValidListingSecret(request.resource.data);
+
+        // Seller can update secret only while listing is still AVAILABLE; blocked once LOCKED/SOLD/EXPIRED.
+        allow update: if isAuthenticated() &&
+                         docId == 'secret' &&
+                         canUpdateListingSecret(listingId) &&
+                         isValidListingSecret(request.resource.data);
+
+        allow delete: if false;
+      }
+    }
+
+    // 4. Orders & Escrow Records (buyer/seller read-only; server-managed mutations)
+    match /orders/{orderId} {
+      allow read: if isAuthenticated() &&
+                     (request.auth.uid == resource.data.buyerId ||
+                      request.auth.uid == resource.data.sellerId);
+      allow create, update, delete: if false;
+    }
+
+    // 5. Gate-Denial Disputes (buyer/seller read-only; server-mediated via submitGateDenialDispute)
+    // Client writes are denied so disputes can only be created atomically alongside
+    // orders/{orderId}.escrowStatus = 'DISPUTED' and server-enforced showTime..disputeDeadline checks,
+    // preventing orphaned disputes without frozen escrow payouts.
+    match /disputes/{disputeId} {
+      allow read: if isAuthenticated() &&
+                     (request.auth.uid == resource.data.buyerId ||
+                      request.auth.uid == resource.data.sellerId);
+      allow create, update, delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny Fallback
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

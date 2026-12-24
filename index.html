@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShowSwap — Zero-Waste Movie Ticket Exchange</title>
+  <meta name="description" content="Buy and resell verified movie tickets in India with escrow protection, flat ₹20 discount, and 20-minute gate shield." />
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="showswap-engine.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+  <script src="supabase-config.js" defer></script>
+  <script src="supabase-bridge.js" defer></script>
+  </head>
+<body>
+
+  <div class="phone-chassis" role="region" aria-label="ShowSwap Web & Mobile App">
+    <div class="phone-screen" id="phoneScreen">
+
+      <!-- Full-Bleed Blurred Cinema Backdrop Layer (Active on Gate Pass) -->
+      <div id="cinemaSceneLayer" class="hidden absolute inset-0 z-0 pointer-events-none overflow-hidden"></div>
+
+      <!-- Brightness Boost Screen Backdrop (Gate Pass Mode) -->
+      <div id="brightnessBackdrop" class="hidden absolute inset-0 bg-white/95 z-20 pointer-events-none transition-opacity duration-200"></div>
+
+      <!-- Context-Aware Header -->
+      <header id="appHeader" class="relative z-30 px-4 py-2 flex items-center justify-between sticky top-0"></header>
+
+      <!-- Main Scrollable Viewport -->
+      <main id="appViewport" class="app-scroll relative z-20"></main>
+
+      <!-- Pinterest Floating Detached Pill Bottom Navigation -->
+      <nav id="bottomNav" aria-label="Primary Navigation" class="absolute bottom-3.5 left-3.5 right-3.5 z-30 h-[62px] rounded-full bg-white/95 backdrop-blur-xl border border-slate-200/90 shadow-[0_14px_34px_-8px_rgba(11,14,23,0.22)] px-1.5 flex items-center justify-around"></nav>
+
+      <!-- Bottom Sheet Modal Overlay -->
+      <div id="modalOverlay" class="hidden absolute inset-0 bg-slate-950/65 backdrop-blur-[2px] z-40 flex items-end justify-center p-3 transition-opacity">
+        <div id="modalCard" class="w-full bg-white rounded-[26px] p-4 shadow-2xl border border-slate-200 max-h-[85%] overflow-y-auto"></div>
+      </div>
+
+      <!-- Animated Cinema Splash Screen -->
+      <div id="splashScreen" onclick="dismissSplash()" role="dialog" aria-label="ShowSwap Splash Screen" class="hidden absolute inset-0 z-50 flex flex-col items-center justify-center px-6 overflow-hidden cursor-pointer select-none">
+        <div class="splash-glow absolute w-72 h-72 rounded-full bg-[radial-gradient(circle,rgba(225,29,72,0.34)_0%,rgba(245,197,24,0.12)_42%,transparent_72%)] pointer-events-none"></div>
+        <div class="splash-ring absolute w-40 h-40 rounded-full border border-rose-400/30 pointer-events-none"></div>
+
+        <div class="relative z-10 flex flex-col items-center text-center">
+          <div class="splash-logo-wrap relative px-5 py-3 overflow-hidden rounded-2xl">
+            <img src="assets/logo.png" alt="ShowSwap logo" class="h-24 w-auto object-contain drop-shadow-[0_14px_34px_rgba(225,29,72,0.4)]" />
+            <div class="splash-sheen pointer-events-none absolute inset-y-0 w-10 bg-gradient-to-r from-transparent via-white/40 to-transparent"></div>
+          </div>
+
+          <h1 class="splash-title mt-4 text-[30px] font-bold text-white leading-none">
+            Show<span class="text-[#E11D48]">Swap</span>
+          </h1>
+          <p class="splash-subtitle mt-2 text-xs font-medium text-slate-300 tracking-wide">
+            Zero-Waste Movie Ticket Exchange · Escrow Safe
+          </p>
+
+          <div class="splash-subtitle mt-6 w-40 h-1 rounded-full bg-white/10 overflow-hidden">
+            <div class="splash-progress-fill h-full rounded-full bg-gradient-to-r from-[#E11D48] via-rose-400 to-[#F5C518]"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pinterest Pill Toast Banner -->
+      <div id="toastBanner" class="hidden absolute top-14 left-4 right-4 z-50 bg-[#0B0E17] text-white text-xs font-medium px-3.5 py-2.5 rounded-2xl shadow-xl border border-white/10 flex items-center gap-2.5">
+        <span id="toastIconWrap" class="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0"></span>
+        <span id="toastText" class="flex-1 leading-snug"></span>
+        <button onclick="hideToast()" aria-label="Dismiss" class="text-slate-400 hover:text-white cursor-pointer p-0.5">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <script src="app.min.js?v=8" defer></script>
+</body>
+</html>
